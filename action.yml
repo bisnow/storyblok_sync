@@ -29,6 +29,12 @@ inputs:
     description: 'Directory in the consumer repo holding the *.json sync files.'
     required: false
     default: '.storyblok_sync'
+  plugin-option-overrides:
+    description: >-
+      JSON array of {component, field, option, value} overrides for existing plugin options
+      on components written to the destination space.
+    required: false
+    default: '[]'
   dry-run:
     description: 'When true, log the planned writes without calling the API.'
     required: false

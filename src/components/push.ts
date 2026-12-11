@@ -9,6 +9,7 @@
  * Dry-run performs no writes: it logs the intended create/update per node and
  * seeds fake target data so dependent levels still resolve.
  */
+import type { PluginOptionOverride } from '../config';
 import type { Logger } from '../logger';
 import { toError, unwrap } from '../lib/result';
 import { emptyCounts, type ResourceCounts, type SyncClient } from '../types';
@@ -29,6 +30,7 @@ export interface PushComponentsOptions {
   localPresetKeys: Set<string>;
   /** Prod presets indexed by composite key (for stale-preset pruning). */
   targetPresets: TargetComponentsState['presets'];
+  pluginOptionOverrides?: readonly PluginOptionOverride[];
   dryRun: boolean;
   prunePresets: boolean;
   logger: Logger;
@@ -42,7 +44,7 @@ const resourceLabel: Record<GraphNode['type'], string> = {
 };
 
 export async function pushComponents(options: PushComponentsOptions): Promise<ComponentPushResult> {
-  const { client, spaceId, graph, localPresetKeys, targetPresets, dryRun, prunePresets, logger } = options;
+  const { client, spaceId, graph, localPresetKeys, targetPresets, pluginOptionOverrides = [], dryRun, prunePresets, logger } = options;
   const counts = emptyCounts();
   const successfulComponentNames = new Set<string>();
   const failedComponentNames = new Set<string>();
@@ -119,6 +121,9 @@ export async function pushComponents(options: PushComponentsOptions): Promise<Co
       const node = graph.nodes.get(nodeId)!;
       const isCreate = !preExisting.has(node.id);
       try {
+        if (node.type === 'component') {
+          applyPluginOptionOverrides(node, pluginOptionOverrides);
+        }
         if (dryRun) {
           node.targetData = node.targetData ?? { resource: { ...node.sourceData }, id: node.sourceData.id };
           logger.info(`[dry-run] would ${isCreate ? 'create' : 'update'} ${resourceLabel[node.type]} "${node.name}"`);
@@ -149,6 +154,18 @@ export async function pushComponents(options: PushComponentsOptions): Promise<Co
   }
 
   return { counts, successfulComponentNames, failedComponentNames };
+}
+
+function applyPluginOptionOverrides(node: GraphNode, overrides: readonly PluginOptionOverride[]): void {
+  for (const override of overrides.filter(entry => entry.component === node.name)) {
+    const field = node.sourceData.schema?.[override.field];
+    const options = field?.type === 'custom' && Array.isArray(field.options) ? field.options : [];
+    const option = options.find((entry: { name: string } | null) => entry?.name === override.option);
+    if (!option) {
+      throw new Error(`Plugin option "${override.field}.${override.option}" was not found in the source schema.`);
+    }
+    option.value = override.value;
+  }
 }
 
 async function pruneStalePresets({

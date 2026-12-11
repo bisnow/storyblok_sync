@@ -4,6 +4,39 @@
  */
 import * as core from '@actions/core';
 
+export interface PluginOptionOverride {
+  component: string;
+  field: string;
+  option: string;
+  value: string;
+}
+
+function isPluginOptionOverride(entry: unknown): entry is PluginOptionOverride {
+  if (entry === null || typeof entry !== 'object') {
+    return false;
+  }
+  const { component, field, option, value } = entry as Partial<PluginOptionOverride>;
+  return typeof component === 'string' && component.length > 0
+    && typeof field === 'string' && field.length > 0
+    && typeof option === 'string' && option.length > 0
+    && typeof value === 'string';
+}
+
+function readPluginOptionOverrides(): PluginOptionOverride[] {
+  const error = 'Input "plugin-option-overrides" must be a JSON array of objects with string component, field, option, and value keys.';
+  let entries: unknown;
+  try {
+    entries = JSON.parse(core.getInput('plugin-option-overrides') || '[]');
+  }
+  catch {
+    throw new Error(error);
+  }
+  if (!Array.isArray(entries) || !entries.every(isPluginOptionOverride)) {
+    throw new Error(error);
+  }
+  return entries;
+}
+
 export interface Config {
   devSpaceId: number;
   prodSpaceId: number;
@@ -11,6 +44,7 @@ export interface Config {
   devToken: string;
   prodToken: string;
   syncDir: string;
+  pluginOptionOverrides: PluginOptionOverride[];
   dryRun: boolean;
   updateStories: boolean;
   prunePresets: boolean;
@@ -47,6 +81,7 @@ export function readConfig(): Config {
     devToken,
     prodToken,
     syncDir: core.getInput('sync-dir') || '.storyblok_sync',
+    pluginOptionOverrides: readPluginOptionOverrides(),
     dryRun: optionalBoolean('dry-run', false),
     updateStories: optionalBoolean('update-stories', true),
     prunePresets: optionalBoolean('prune-presets', true),

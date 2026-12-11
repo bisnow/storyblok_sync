@@ -81,6 +81,7 @@ async function run(): Promise<void> {
         graph,
         localPresetKeys,
         targetPresets: targetState.indexed.presets,
+        pluginOptionOverrides: config.pluginOptionOverrides,
         dryRun: config.dryRun,
         prunePresets: config.prunePresets,
         logger,
