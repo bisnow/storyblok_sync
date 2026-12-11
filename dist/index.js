@@ -27567,6 +27567,30 @@ var core = __nccwpck_require__(7484);
  * `core.getBooleanInput`; `debug` is forced on under GitHub step-debug too.
  */
 
+function isPluginOptionOverride(entry) {
+    if (entry === null || typeof entry !== 'object') {
+        return false;
+    }
+    const { component, field, option, value } = entry;
+    return typeof component === 'string' && component.length > 0
+        && typeof field === 'string' && field.length > 0
+        && typeof option === 'string' && option.length > 0
+        && typeof value === 'string';
+}
+function readPluginOptionOverrides() {
+    const error = 'Input "plugin-option-overrides" must be a JSON array of objects with string component, field, option, and value keys.';
+    let entries;
+    try {
+        entries = JSON.parse(core.getInput('plugin-option-overrides') || '[]');
+    }
+    catch {
+        throw new Error(error);
+    }
+    if (!Array.isArray(entries) || !entries.every(isPluginOptionOverride)) {
+        throw new Error(error);
+    }
+    return entries;
+}
 const optionalBoolean = (name, fallback) => {
     const raw = core.getInput(name);
     if (raw === '') {
@@ -27592,6 +27616,7 @@ function readConfig() {
         devToken,
         prodToken,
         syncDir: core.getInput('sync-dir') || '.storyblok_sync',
+        pluginOptionOverrides: readPluginOptionOverrides(),
         dryRun: optionalBoolean('dry-run', false),
         updateStories: optionalBoolean('update-stories', true),
         prunePresets: optionalBoolean('prune-presets', true),
@@ -37648,7 +37673,7 @@ const resourceLabel = {
     preset: 'preset',
 };
 async function pushComponents(options) {
-    const { client, spaceId, graph, localPresetKeys, targetPresets, dryRun, prunePresets, logger } = options;
+    const { client, spaceId, graph, localPresetKeys, targetPresets, pluginOptionOverrides = [], dryRun, prunePresets, logger } = options;
     const counts = emptyCounts();
     const successfulComponentNames = new Set();
     const failedComponentNames = new Set();
@@ -37716,6 +37741,9 @@ async function pushComponents(options) {
             const node = graph.nodes.get(nodeId);
             const isCreate = !preExisting.has(node.id);
             try {
+                if (node.type === 'component') {
+                    applyPluginOptionOverrides(node, pluginOptionOverrides);
+                }
                 if (dryRun) {
                     node.targetData = node.targetData ?? { resource: { ...node.sourceData }, id: node.sourceData.id };
                     logger.info(`[dry-run] would ${isCreate ? 'create' : 'update'} ${resourceLabel[node.type]} "${node.name}"`);
@@ -37751,6 +37779,17 @@ async function pushComponents(options) {
         await pruneStalePresets({ client, spaceId, targetPresets, localPresetKeys, successfulComponentNames, dryRun, logger, counts });
     }
     return { counts, successfulComponentNames, failedComponentNames };
+}
+function applyPluginOptionOverrides(node, overrides) {
+    for (const override of overrides.filter(entry => entry.component === node.name)) {
+        const field = node.sourceData.schema?.[override.field];
+        const options = field?.type === 'custom' && Array.isArray(field.options) ? field.options : [];
+        const option = options.find((entry) => entry?.name === override.option);
+        if (!option) {
+            throw new Error(`Plugin option "${override.field}.${override.option}" was not found in the source schema.`);
+        }
+        option.value = override.value;
+    }
 }
 async function pruneStalePresets({ client, spaceId, targetPresets, localPresetKeys, successfulComponentNames, dryRun, logger, counts, }) {
     for (const [compositeKey, targetPreset] of targetPresets) {
@@ -39008,6 +39047,7 @@ async function run() {
                 graph,
                 localPresetKeys,
                 targetPresets: targetState.indexed.presets,
+                pluginOptionOverrides: config.pluginOptionOverrides,
                 dryRun: config.dryRun,
                 prunePresets: config.prunePresets,
                 logger,
